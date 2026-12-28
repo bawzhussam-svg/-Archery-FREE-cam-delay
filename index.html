@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Delay Mirror</title>
+<meta name="claude:search" content="A video delay app that shows your camera feed a few seconds late, so you can perform a movement and then watch yourself do it. Full-screen camera view with floating glass controls: a tool column for lock, split view, flip, mirror and drawing, a delay pill, and large Pause and Clip buttons. Pinch to zoom, slow-motion replay, and trimming and saving clips as video; like an instant-replay or sports form-check mirror.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a sports replay tool — the athlete's image is the whole screen
+   IDEA: an instant-replay monitor with floating frosted-glass controls
+   PICTURE: the delayed camera feed, never cropped, with the live feed in a corner
+   COLOUR/TYPE: black stage, smoked-glass panels, white ink, one coral accent; Inter heavy caps on the big buttons
+   LAYOUT: tools down the left, delay top right, PAUSE and CLIP along the bottom, live preview bottom right */
+:root{color-scheme:dark;--ink:#fff;--acc:#ff5a4e;--glass:rgba(64,64,66,.58);
+  --t:max(12px,env(safe-area-inset-top));--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--b:max(12px,env(safe-area-inset-bottom));
+  --pip:clamp(96px,19vw,180px);--tools:76px}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:#000;color:var(--ink);font:16px/1.4 Inter,system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+button{border:0;color:inherit;font:inherit;cursor:pointer;background:none;padding:0}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.12)}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0;overflow:hidden;background:#000;touch-action:none}
+#out{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#live{position:absolute;right:var(--r);bottom:var(--b);width:var(--pip);border-radius:16px;object-fit:cover;background:#111;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:3;transition:width .2s}
+.mini #live{width:64px}
+.off #live{opacity:0;pointer-events:none}
+.mir #out,.mir #live{transform:scaleX(-1)}
+#ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+.drawing #ink{pointer-events:auto}
+.tag{position:absolute;z-index:4;padding:4px 10px;border-radius:99px;background:rgba(0,0,0,.55);font:800 13px/1.2 Inter,system-ui,sans-serif;letter-spacing:.04em;display:none}
+.split .tag{display:block}
+#tagLive{left:25%;top:calc(var(--t) + 18px);transform:translateX(-50%)}
+#tagDel{left:75%;top:calc(var(--t) + 80px);transform:translateX(-50%)}
+/* Split: live and delayed side by side (landscape) or stacked (portrait) */
+.split #out{left:50%;width:50%}
+.split #live{left:0;top:0;right:auto;bottom:auto;width:50%;height:100%;border-radius:0;object-fit:contain;background:#000;box-shadow:none;z-index:1}
+@media (orientation:portrait){
+  .split #out{left:0;width:100%;top:50%;height:50%}
+  .split #live{width:100%;height:50%}
+  #tagLive{left:50%;top:calc(var(--t) + 70px);transform:translateX(-50%)}
+  #tagDel{left:50%;right:auto;top:calc(50% + 10px);transform:translateX(-50%)}
+}
+</style>
+<div id="app" class="mir off">
+<div id="stage">
+  <canvas id="out"></canvas>
+  <video id="live" playsinline muted autoplay></video>
+  <canvas id="ink"></canvas>
+  <span class="tag" id="tagLive">LIVE</span>
+  <span class="tag" id="tagDel">−5.0s</span>
+
+<style>
+#buf{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:10px;background:rgba(0,0,0,.5);text-align:center;pointer-events:none}
+.ring{position:relative;width:128px;height:128px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:7}
+.trk{stroke:rgba(255,255,255,.15)}
+#arc{stroke:var(--acc);stroke-linecap:round;stroke-dasharray:276.5;stroke-dashoffset:276.5;transition:stroke-dashoffset .2s linear}
+#bufN{position:absolute;inset:0;display:grid;place-content:center;font:800 48px/1 Inter,system-ui,sans-serif}
+#buf p{margin:0;color:rgba(255,255,255,.75)}
+.split #buf{left:50%}
+@media (orientation:portrait){.split #buf{left:0;top:50%}}
+</style>
+  <div id="buf" hidden>
+    <div class="ring"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle id="arc" cx="50" cy="50" r="44"/></svg><b id="bufN">5</b></div>
+    <p>Recording… replay starts soon</p>
+  </div>
+
+<style>
+#ui{position:absolute;inset:0;z-index:5;pointer-events:none}
+#ui>*{pointer-events:auto}
+.off #ui,.locked #ui{display:none}
+#close{position:absolute;top:var(--t);left:var(--l);width:58px;height:58px;border-radius:50%;display:grid;place-items:center}
+#close svg{width:30px;height:30px}
+#zoomTag{position:absolute;top:calc(var(--t) + 17px);left:calc(var(--l) + 70px);padding:3px 9px;border-radius:8px;background:rgba(0,0,0,.55);font-weight:600;font-size:15px;white-space:nowrap;pointer-events:none;transition:opacity .4s}
+#zoomTag.dim{opacity:.55}
+#delayBtn{position:absolute;top:var(--t);right:var(--r);height:58px;border-radius:20px;display:flex;align-items:center;gap:12px;padding:0 9px 0 18px;font:600 26px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+#delayBtn .clock{width:42px;height:42px;border-radius:50%;background:#fff;color:#111;display:grid;place-items:center}
+#delayPop{position:absolute;top:calc(var(--t) + 68px);right:var(--r);width:min(340px,calc(100vw - 24px));border-radius:20px;padding:14px;display:grid;gap:10px}
+#delayPop .row{display:flex;align-items:center;gap:10px}
+#delayPop b{font:800 28px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;min-width:74px;text-align:right}
+.sq{min-width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.14);font-weight:800;font-size:20px}
+input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--acc);background:transparent}
+.presets{display:flex;gap:6px}
+.presets button{flex:1;height:38px;border-radius:10px;background:rgba(255,255,255,.12);font-weight:600;font-size:15px}
+</style>
+  <div id="ui">
+    <button id="close" class="glass" aria-label="Stop camera"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div id="zoomTag" class="dim">Zoom: 1.0×</div>
+    <button id="delayBtn" class="glass" aria-label="Change delay"><span id="dTxt">5.0s</span><span class="clock"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg></span></button>
+    <div id="delayPop" class="glass" hidden>
+      <div class="row">
+        <button class="sq" id="minus" aria-label="Less delay">−</button>
+        <input type="range" id="delay" min="1" max="30" step="0.5" value="5" aria-label="Delay in seconds">
+        <button class="sq" id="plus" aria-label="More delay">+</button>
+        <b id="dOut">5.0s</b>
+      </div>
+      <div class="presets"><button data-d="3">3s</button><button data-d="5">5s</button><button data-d="8">8s</button><button data-d="12">12s</button><button data-d="20">20s</button></div>
+    </div>
+
+<style>
+#tools{position:absolute;left:var(--l);top:calc(var(--t) + 70px);bottom:var(--b);width:var(--tools);border-radius:22px;padding:12px 0;display:flex;flex-direction:column;align-items:center;gap:12px;overflow-y:auto;scrollbar-width:none}
+#tools::-webkit-scrollbar{display:none}
+.tool{display:grid;justify-items:center;gap:5px;font-size:14px;font-weight:500;flex:none;width:100%}
+.tool .c{width:46px;height:46px;border-radius:50%;background:#fff;color:#3a3a3c;display:grid;place-items:center}
+.tool[aria-pressed=true] .c{background:var(--acc);color:#fff}
+@media (max-height:500px){.tool .c{width:40px;height:40px}.tool{font-size:13px;gap:3px}#tools{gap:9px}}
+@media (orientation:portrait){#tools{bottom:auto;max-height:calc(100% - var(--t) - 70px - var(--b) - 160px)}}
+</style>
+    <nav id="tools" class="glass" aria-label="Tools">
+      <button class="tool" id="lock"><span class="c"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg></span>Lock</button>
+      <button class="tool" id="split" aria-pressed="false"><span class="c"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 12h18"/></svg></span>Split</button>
+      <button class="tool" id="flip"><span class="c"><svg class="i" viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 14.3-3.3L20 8.5M20 14a8 8 0 0 1-14.3 3.3L4 15.5"/><path d="M20 4v4.5h-4.5M4 20v-4.5h4.5"/></svg></span>Flip</button>
+      <button class="tool" id="mirror" aria-pressed="true"><span class="c"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M9 6 3 18h6z" fill="currentColor"/><path d="m15 6 6 12h-6z"/></svg></span>Mirror</button>
+      <button class="tool" id="draw" aria-pressed="false"><span class="c"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l4.5-1L19 8.5 15.5 5 5 15.5z"/><path d="M13.5 7l3.5 3.5"/></svg></span>Draw</button>
+      <button class="tool" id="clear" hidden><span class="c"><svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></span>Clear</button>
+    </nav>
+
+<style>
+#main{position:absolute;left:calc(var(--l) + var(--tools) + 14px);right:calc(var(--r) + var(--pip) + 14px);bottom:var(--b);display:flex;gap:14px}
+.big{flex:1;height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center;gap:12px;font:800 clamp(17px,2.6vw,28px)/1 Inter,system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap}
+.big svg{width:30px;height:30px}
+.big svg.f{fill:currentColor;stroke:none}
+.split #main,.split #review{right:var(--r)}
+.mini #main,.mini #review{right:calc(var(--r) + 78px)}
+@media (orientation:portrait){
+  #main{left:var(--l);right:var(--r);gap:8px}
+  .big{height:56px;gap:6px;font-size:16px}
+  .big svg{width:22px;height:22px}
+  #live{bottom:calc(var(--b) + 68px)}
+  .rev:not(.split) #live{opacity:0;pointer-events:none}
+  .split #main,.split #review,.mini #main,.mini #review{right:var(--r)}
+}
+</style>
+    <div id="main">
+      <button class="big glass" id="pauseB"><svg class="i f" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>PAUSE</button>
+      <button class="big glass" id="clipB"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 9l1.6-4.6 15.4 0L21 9M8.5 4.4 7 9M13.5 4.4 12 9M18.5 4.4 17 9"/></svg>CLIP</button>
+    </div>
+
+<style>
+#review{position:absolute;left:var(--l)!important;right:var(--r)!important;bottom:var(--b);border-radius:18px;padding:4px 6px;background:rgba(28,28,30,.42)}
+#review .row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.track{position:relative;flex:1;display:flex;min-width:150px}
+.track input{height:34px}
+.track input{position:relative}
+#sel{position:absolute;top:50%;height:18px;transform:translateY(-50%);background:rgba(255,90,78,.45);border-radius:5px;pointer-events:none}
+#sOut{min-width:42px;text-align:right;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rb{height:34px;min-width:34px;padding:0 9px;border-radius:17px;background:rgba(255,255,255,.16);font-weight:600;font-size:13px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.rb svg{width:20px;height:20px}
+.rb.hot,.rb[aria-pressed=true]{background:var(--acc);color:#fff}
+.rb.live{background:#fff;color:#111;font-weight:800}
+/* While reviewing, clear the picture: hide the side tools, top controls and live preview */
+.rev #tools,.rev #close,.rev #zoomTag,.rev #delayBtn,.rev #delayPop{display:none}
+.rev:not(.split) #live{opacity:0;pointer-events:none}
+#clipInfo{font-weight:600;font-size:12px;color:rgba(255,255,255,.8);white-space:nowrap}
+@media (orientation:portrait){.track{flex-basis:100%;order:-1}}
+/* Smaller phones sideways: keep the clip bar on one line */
+@media (orientation:landscape) and (max-width:760px){.cl #speedB,.cl #clipT{display:none}.track{min-width:110px}}
+</style>
+    <div id="review" class="glass" hidden>
+      <div class="row">
+        <button class="rb" id="prevF" aria-label="Previous frame">◀</button>
+        <button class="rb" id="playB" aria-label="Play">▶</button>
+        <button class="rb" id="nextF" aria-label="Next frame">▶︎|</button>
+        <div class="track"><div id="sel"></div><input type="range" id="scrub" min="0" max="0" step="1" value="0" aria-label="Replay position"></div>
+        <output id="sOut">0.0s</output>
+        <button class="rb" id="speedB" aria-label="Playback speed">1×</button>
+        <button class="rb" id="clipT" aria-pressed="false">Clip</button>
+        <span id="clipBox" class="row" hidden>
+          <button class="rb" id="setIn">Start</button>
+          <button class="rb" id="setOut">End</button>
+          <span id="clipInfo">5.0s</span>
+          <button class="rb hot" id="save">Save</button>
+        </span>
+        <button class="rb live" id="liveB">LIVE</button>
+      </div>
+    </div>
+  </div>
+
+<style>
+#unlock{position:absolute;z-index:6;top:var(--t);left:var(--l);width:58px;height:58px;border-radius:50%;display:none;place-items:center}
+.locked #unlock{display:grid}
+#start{position:absolute;inset:0;z-index:7;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;padding:24px;text-align:center;background:radial-gradient(120% 80% at 50% 30%,#2a1715 0%,#000 70%)}
+#start h1{margin:0;font:800 clamp(38px,8vw,60px)/1.05 Inter,system-ui,sans-serif}
+#start p{margin:0;max-width:36ch;color:rgba(255,255,255,.7)}
+#go{background:var(--acc);color:#1a0806;font-weight:800;font-size:18px;padding:0 30px;min-height:56px;border-radius:28px}
+#err{color:#ffb4ac;max-width:42ch}
+#err:empty{display:none}
+</style>
+  <button id="unlock" class="glass" aria-label="Unlock controls"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
+  <div id="start">
+    <h1>Delay Mirror</h1>
+    <p>Your camera, shown a few seconds late. Do the move, then watch it. Pinch the screen to zoom.</p>
+    <button id="go">Start camera</button>
+    <p id="err"></p>
+  </div>
+</div>
+</div>
+
+<style>
+#sheet{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.72)}
+.card{width:min(520px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;background:#1c1c1e;border-radius:22px;padding:18px;display:grid;gap:12px}
+.card p{margin:0}
+.lbl{font-size:14px;color:rgba(255,255,255,.65)}
+.prog{height:8px;border-radius:9px;background:#333;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+#clipVid{width:100%;max-height:55vh;border-radius:14px;background:#000}
+#done{display:grid;gap:12px}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.acts button,#cancel{height:48px;border-radius:14px;background:#2c2c2e;font-weight:600}
+.acts .hot{background:var(--acc);color:#1a0806}
+</style>
+<div id="sheet" hidden>
+  <div class="card">
+    <div id="busy">
+      <p id="busyTxt" style="margin-bottom:10px">Saving clip… 0%</p>
+      <div class="prog"><i id="progBar"></i></div>
+      <p class="lbl" style="margin:10px 0">Keep this screen open — this only takes a moment.</p>
+      <button id="cancel" style="width:100%">Cancel</button>
+    </div>
+    <div id="done" hidden>
+      <video id="clipVid" playsinline muted loop autoplay controls></video>
+      <p id="clipMeta" class="lbl"></p>
+      <div class="acts">
+        <button id="share" class="hot">Save to Photos</button>
+        <button id="dl">Save to Files</button>
+        <button id="closeS">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>/* mp4-muxer 5.2.2 by Vanilagy, MIT licence */
+"use strict";var Mp4Muxer=(()=>{var we=Object.defineProperty,at=Object.getOwnPropertyDescriptor,nt=Object.getOwnPropertyNames,ot=Object.prototype.hasOwnProperty,ht=(e,t)=>{for(var s in t)we(e,s,{get:t[s],enumerable:!0})},lt=(e,t,s,r)=>{if(t&&typeof t=="object"||typeof t=="function")for(let a of nt(t))!ot.call(e,a)&&a!==s&&we(e,a,{get:()=>t[a],enumerable:!(r=at(t,a))||r.enumerable});return e},ft=e=>lt(we({},"__esModule",{value:!0}),e),ve=(e,t,s)=>{if(!t.has(e))throw TypeError("Cannot "+s)},i=(e,t,s)=>(ve(e,t,"read from private field"),s?s.call(e):t.get(e)),d=(e,t,s)=>{if(t.has(e))throw TypeError("Cannot add the same private member more than once");t instanceof WeakSet?t.add(e):t.set(e,s)},C=(e,t,s,r)=>(ve(e,t,"write to private field"),r?r.call(e,s):t.set(e,s),s),ut=(e,t,s,r)=>({set _(a){C(e,t,a,s)},get _(){return i(e,t,r)}}),m=(e,t,s)=>(ve(e,t,"access private method"),s),Re={};ht(Re,{ArrayBufferTarget:()=>qe,FileSystemWritableFileStreamTarget:()=>Xe,Muxer:()=>vi,StreamTarget:()=>Te});var p=new Uint8Array(8),z=new DataView(p.buffer),y=e=>[(e%256+256)%256],c=e=>(z.setUint16(0,e,!1),[p[0],p[1]]),dt=e=>(z.setInt16(0,e,!1),[p[0],p[1]]),Pe=e=>(z.setUint32(0,e,!1),[p[1],p[2],p[3]]),n=e=>(z.setUint32(0,e,!1),[p[0],p[1],p[2],p[3]]),mt=e=>(z.setInt32(0,e,!1),[p[0],p[1],p[2],p[3]]),x=e=>(z.setUint32(0,Math.floor(e/2**32),!1),z.setUint32(4,e,!1),[p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7]]),ge=e=>(z.setInt16(0,2**8*e,!1),[p[0],p[1]]),A=e=>(z.setInt32(0,2**16*e,!1),[p[0],p[1],p[2],p[3]]),ye=e=>(z.setInt32(0,2**30*e,!1),[p[0],p[1],p[2],p[3]]),E=(e,t=!1)=>{let s=Array(e.length).fill(null).map((r,a)=>e.charCodeAt(a));return t&&s.push(0),s},se=e=>e&&e[e.length-1],Ce=e=>{let t;for(let s of e)(!t||s.presentationTimestamp>t.presentationTimestamp)&&(t=s);return t},O=(e,t,s=!0)=>{let r=e*t;return s?Math.round(r):r},Le=e=>{let t=e*(Math.PI/180),s=Math.cos(t),r=Math.sin(t);return[s,r,0,-r,s,0,0,0,1]},Ve=Le(0),je=e=>[A(e[0]),A(e[1]),ye(e[2]),A(e[3]),A(e[4]),ye(e[5]),A(e[6]),A(e[7]),ye(e[8])],X=e=>!e||typeof e!="object"?e:Array.isArray(e)?e.map(X):Object.fromEntries(Object.entries(e).map(([t,s])=>[t,X(s)])),V=e=>e>=0&&e<2**32,v=(e,t,s)=>({type:e,contents:t&&new Uint8Array(t.flat(10)),children:s}),w=(e,t,s,r,a)=>v(e,[y(t),Pe(s),r??[]],a),pt=e=>{let t=512;return e.fragmented?v("ftyp",[E("iso5"),n(t),E("iso5"),E("iso6"),E("mp41")]):v("ftyp",[E("isom"),n(t),E("isom"),e.holdsAvc?E("avc1"):[],E("mp41")])},Se=e=>({type:"mdat",largeSize:e}),ct=e=>({type:"free",size:e}),re=(e,t,s=!1)=>v("moov",null,[wt(t,e),...e.map(r=>vt(r,t)),s?Gt(e):null]),wt=(e,t)=>{let s=O(Math.max(0,...t.filter(l=>l.samples.length>0).map(l=>{const u=Ce(l.samples);return u.presentationTimestamp+u.duration})),Ae),r=Math.max(...t.map(l=>l.id))+1,a=!V(e)||!V(s),o=a?x:n;return w("mvhd",+a,0,[o(e),o(e),n(Ae),o(s),A(1),ge(1),Array(10).fill(0),je(Ve),Array(24).fill(0),n(r)])},vt=(e,t)=>v("trak",null,[gt(e,t),yt(e,t)]),gt=(e,t)=>{let s=Ce(e.samples),r=O(s?s.presentationTimestamp+s.duration:0,Ae),a=!V(t)||!V(r),o=a?x:n,l;return e.info.type==="video"?l=typeof e.info.rotation=="number"?Le(e.info.rotation):e.info.rotation:l=Ve,w("tkhd",+a,3,[o(t),o(t),n(e.id),n(0),o(r),Array(8).fill(0),c(0),c(0),ge(e.info.type==="audio"?1:0),c(0),je(l),A(e.info.type==="video"?e.info.width:0),A(e.info.type==="video"?e.info.height:0)])},yt=(e,t)=>v("mdia",null,[Ct(e,t),St(e.info.type==="video"?"vide":"soun"),Tt(e)]),Ct=(e,t)=>{let s=Ce(e.samples),r=O(s?s.presentationTimestamp+s.duration:0,e.timescale),a=!V(t)||!V(r),o=a?x:n;return w("mdhd",+a,0,[o(t),o(t),n(e.timescale),o(r),c(21956),c(0)])},St=e=>w("hdlr",0,0,[E("mhlr"),E(e),n(0),n(0),n(0),E("mp4-muxer-hdlr",!0)]),Tt=e=>v("minf",null,[e.info.type==="video"?bt():_t(),kt(),At(e)]),bt=()=>w("vmhd",0,1,[c(0),c(0),c(0),c(0)]),_t=()=>w("smhd",0,0,[c(0),c(0)]),kt=()=>v("dinf",null,[Et()]),Et=()=>w("dref",0,0,[n(1)],[zt()]),zt=()=>w("url ",0,1),At=e=>{const t=e.compositionTimeOffsetTable.length>1||e.compositionTimeOffsetTable.some(s=>s.sampleCompositionTimeOffset!==0);return v("stbl",null,[Ot(e),Vt(e),jt(e),$t(e),Ht(e),qt(e),t?Xt(e):null])},Ot=e=>w("stsd",0,0,[n(1)],[e.info.type==="video"?Mt(ri[e.info.codec],e):Rt(ni[e.info.codec],e)]),Mt=(e,t)=>v(e,[Array(6).fill(0),c(1),c(0),c(0),Array(12).fill(0),c(t.info.width),c(t.info.height),n(4718592),n(4718592),n(0),c(1),Array(32).fill(0),c(24),dt(65535)],[ai[t.info.codec](t),t.info.decoderConfig.colorSpace?Ut(t):null]),Bt={bt709:1,bt470bg:5,smpte170m:6},It={bt709:1,smpte170m:6,"iec61966-2-1":13},Dt={rgb:0,bt709:1,bt470bg:5,smpte170m:6},Ut=e=>v("colr",[E("nclx"),c(Bt[e.info.decoderConfig.colorSpace.primaries]),c(It[e.info.decoderConfig.colorSpace.transfer]),c(Dt[e.info.decoderConfig.colorSpace.matrix]),y((e.info.decoderConfig.colorSpace.fullRange?1:0)<<7)]),xt=e=>e.info.decoderConfig&&v("avcC",[...new Uint8Array(e.info.decoderConfig.description)]),Wt=e=>e.info.decoderConfig&&v("hvcC",[...new Uint8Array(e.info.decoderConfig.description)]),Ft=e=>{if(!e.info.decoderConfig)return null;let t=e.info.decoderConfig;if(!t.colorSpace)throw new Error("'colorSpace' is required in the decoder config for VP9.");let s=t.codec.split("."),r=Number(s[1]),a=Number(s[2]),u=(Number(s[3])<<4)+(0<<1)+Number(t.colorSpace.fullRange);return w("vpcC",1,0,[y(r),y(a),y(u),y(2),y(2),y(2),c(0)])},Nt=()=>{let s=(1<<7)+1;return v("av1C",[s,0,0,0])},Rt=(e,t)=>v(e,[Array(6).fill(0),c(1),c(0),c(0),n(0),c(t.info.numberOfChannels),c(16),c(0),c(0),A(t.info.sampleRate)],[oi[t.info.codec](t)]),Pt=e=>{let t=new Uint8Array(e.info.decoderConfig.description);return w("esds",0,0,[n(58753152),y(32+t.byteLength),c(1),y(0),n(75530368),y(18+t.byteLength),y(64),y(21),Pe(0),n(130071),n(130071),n(92307584),y(t.byteLength),...t,n(109084800),y(1),y(2)])},Lt=e=>{let t=3840,s=0;const r=e.info.decoderConfig?.description;if(r){if(r.byteLength<18)throw new TypeError("Invalid decoder description provided for Opus; must be at least 18 bytes long.");const a=ArrayBuffer.isView(r)?new DataView(r.buffer,r.byteOffset,r.byteLength):new DataView(r);t=a.getUint16(10,!0),s=a.getInt16(14,!0)}return v("dOps",[y(0),y(e.info.numberOfChannels),c(t),n(e.info.sampleRate),ge(s),y(0)])},Vt=e=>w("stts",0,0,[n(e.timeToSampleTable.length),e.timeToSampleTable.map(t=>[n(t.sampleCount),n(t.sampleDelta)])]),jt=e=>{if(e.samples.every(s=>s.type==="key"))return null;let t=[...e.samples.entries()].filter(([,s])=>s.type==="key");return w("stss",0,0,[n(t.length),t.map(([s])=>n(s+1))])},$t=e=>w("stsc",0,0,[n(e.compactlyCodedChunkTable.length),e.compactlyCodedChunkTable.map(t=>[n(t.firstChunk),n(t.samplesPerChunk),n(1)])]),Ht=e=>w("stsz",0,0,[n(0),n(e.samples.length),e.samples.map(t=>n(t.size))]),qt=e=>e.finalizedChunks.length>0&&se(e.finalizedChunks).offset>=2**32?w("co64",0,0,[n(e.finalizedChunks.length),e.finalizedChunks.map(t=>x(t.offset))]):w("stco",0,0,[n(e.finalizedChunks.length),e.finalizedChunks.map(t=>n(t.offset))]),Xt=e=>w("ctts",0,0,[n(e.compositionTimeOffsetTable.length),e.compositionTimeOffsetTable.map(t=>[n(t.sampleCount),n(t.sampleCompositionTimeOffset)])]),Gt=e=>v("mvex",null,e.map(Zt)),Zt=e=>w("trex",0,0,[n(e.id),n(1),n(0),n(0),n(0)]),$e=(e,t)=>v("moof",null,[Kt(e),...t.map(Qt)]),Kt=e=>w("mfhd",0,0,[n(e)]),He=e=>{let t=0,s=0,r=0,a=0,o=e.type==="delta";return s|=+o,o?t|=1:t|=2,t<<24|s<<16|r<<8|a},Qt=e=>v("traf",null,[Jt(e),Yt(e),ei(e)]),Jt=e=>{let t=0;t|=8,t|=16,t|=32,t|=131072;let s=e.currentChunk.samples[1]??e.currentChunk.samples[0],r={duration:s.timescaleUnitsToNextSample,size:s.size,flags:He(s)};return w("tfhd",0,t,[n(e.id),n(r.duration),n(r.size),n(r.flags)])},Yt=e=>w("tfdt",1,0,[x(O(e.currentChunk.startTimestamp,e.timescale))]),ei=e=>{let t=e.currentChunk.samples.map(D=>D.timescaleUnitsToNextSample),s=e.currentChunk.samples.map(D=>D.size),r=e.currentChunk.samples.map(He),a=e.currentChunk.samples.map(D=>O(D.presentationTimestamp-D.decodeTimestamp,e.timescale)),o=new Set(t),l=new Set(s),u=new Set(r),g=new Set(a),b=u.size===2&&r[0]!==r[1],U=o.size>1,ie=l.size>1,st=!b&&u.size>1,rt=g.size>1||[...g].some(D=>D!==0),L=0;return L|=1,L|=4*+b,L|=256*+U,L|=512*+ie,L|=1024*+st,L|=2048*+rt,w("trun",1,L,[n(e.currentChunk.samples.length),n(e.currentChunk.offset-e.currentChunk.moofOffset||0),b?n(r[0]):[],e.currentChunk.samples.map((D,ce)=>[U?n(t[ce]):[],ie?n(s[ce]):[],st?n(r[ce]):[],rt?mt(a[ce]):[]])])},ti=e=>v("mfra",null,[...e.map(ii),si()]),ii=(e,t)=>w("tfra",1,0,[n(e.id),n(63),n(e.finalizedChunks.length),e.finalizedChunks.map(r=>[x(O(r.startTimestamp,e.timescale)),x(r.moofOffset),n(t+1),n(1),n(1)])]),si=()=>w("mfro",0,0,[n(0)]),ri={avc:"avc1",hevc:"hvc1",vp9:"vp09",av1:"av01"},ai={avc:xt,hevc:Wt,vp9:Ft,av1:Nt},ni={aac:"mp4a",opus:"Opus"},oi={aac:Pt,opus:Lt},hi=Symbol("isTarget"),ae=class{},qe=class extends ae{constructor(){super(...arguments),this.buffer=null}},Te=class extends ae{constructor(e){if(super(),this.options=e,typeof e!="object")throw new TypeError("StreamTarget requires an options object to be passed to its constructor.");if(e.onData){if(typeof e.onData!="function")throw new TypeError("options.onData, when provided, must be a function.");if(e.onData.length<2)throw new TypeError("options.onData, when provided, must be a function that takes in at least two arguments (data and position). Ignoring the position argument, which specifies the byte offset at which the data is to be written, can lead to broken outputs.")}if(e.chunked!==void 0&&typeof e.chunked!="boolean")throw new TypeError("options.chunked, when provided, must be a boolean.");if(e.chunkSize!==void 0&&(!Number.isInteger(e.chunkSize)||e.chunkSize<1024))throw new TypeError("options.chunkSize, when provided, must be an integer and not smaller than 1024.")}},Xe=class extends ae{constructor(e,t){if(super(),this.stream=e,this.options=t,!(e instanceof FileSystemWritableFileStream))throw new TypeError("FileSystemWritableFileStreamTarget requires a FileSystemWritableFileStream instance.");if(t!==void 0&&typeof t!="object")throw new TypeError("FileSystemWritableFileStreamTarget's options, when provided, must be an object.");if(t&&t.chunkSize!==void 0&&(!Number.isInteger(t.chunkSize)||t.chunkSize<=0))throw new TypeError("options.chunkSize, when provided, must be a positive integer")}},W,j,Ge=class{constructor(){this.pos=0,d(this,W,new Uint8Array(8)),d(this,j,new DataView(i(this,W).buffer)),this.offsets=new WeakMap}seek(e){this.pos=e}writeU32(e){i(this,j).setUint32(0,e,!1),this.write(i(this,W).subarray(0,4))}writeU64(e){i(this,j).setUint32(0,Math.floor(e/2**32),!1),i(this,j).setUint32(4,e,!1),this.write(i(this,W).subarray(0,8))}writeAscii(e){for(let t=0;t<e.length;t++)i(this,j).setUint8(t%8,e.charCodeAt(t)),t%8===7&&this.write(i(this,W));e.length%8!==0&&this.write(i(this,W).subarray(0,e.length%8))}writeBox(e){if(this.offsets.set(e,this.pos),e.contents&&!e.children)this.writeBoxHeader(e,e.size??e.contents.byteLength+8),this.write(e.contents);else{let t=this.pos;if(this.writeBoxHeader(e,0),e.contents&&this.write(e.contents),e.children)for(let a of e.children)a&&this.writeBox(a);let s=this.pos,r=e.size??s-t;this.seek(t),this.writeBoxHeader(e,r),this.seek(s)}}writeBoxHeader(e,t){this.writeU32(e.largeSize?1:t),this.writeAscii(e.type),e.largeSize&&this.writeU64(t)}measureBoxHeader(e){return 8+(e.largeSize?8:0)}patchBox(e){let t=this.pos;this.seek(this.offsets.get(e)),this.writeBox(e),this.seek(t)}measureBox(e){if(e.contents&&!e.children)return this.measureBoxHeader(e)+e.contents.byteLength;{let t=this.measureBoxHeader(e);if(e.contents&&(t+=e.contents.byteLength),e.children)for(let s of e.children)s&&(t+=this.measureBox(s));return t}}};W=new WeakMap,j=new WeakMap;var ne,F,G,Z,oe,be,li=class extends Ge{constructor(e){super(),d(this,oe),d(this,ne,void 0),d(this,F,new ArrayBuffer(2**16)),d(this,G,new Uint8Array(i(this,F))),d(this,Z,0),C(this,ne,e)}write(e){m(this,oe,be).call(this,this.pos+e.byteLength),i(this,G).set(e,this.pos),this.pos+=e.byteLength,C(this,Z,Math.max(i(this,Z),this.pos))}finalize(){m(this,oe,be).call(this,this.pos),i(this,ne).buffer=i(this,F).slice(0,Math.max(i(this,Z),this.pos))}};ne=new WeakMap,F=new WeakMap,G=new WeakMap,Z=new WeakMap,oe=new WeakSet,be=function(e){let t=i(this,F).byteLength;for(;t<e;)t*=2;if(t===i(this,F).byteLength)return;let s=new ArrayBuffer(t),r=new Uint8Array(s);r.set(i(this,G),0),C(this,F,s),C(this,G,r)};var fi=2**24,ui=2,K,N,Q,B,_,he,_e,ke,Ze,Ee,Ke,J,le,ze=class extends Ge{constructor(e){super(),d(this,he),d(this,ke),d(this,Ee),d(this,J),d(this,K,void 0),d(this,N,[]),d(this,Q,void 0),d(this,B,void 0),d(this,_,[]),C(this,K,e),C(this,Q,e.options?.chunked??!1),C(this,B,e.options?.chunkSize??fi)}write(e){i(this,N).push({data:e.slice(),start:this.pos}),this.pos+=e.byteLength}flush(){if(i(this,N).length===0)return;let e=[],t=[...i(this,N)].sort((s,r)=>s.start-r.start);e.push({start:t[0].start,size:t[0].data.byteLength});for(let s=1;s<t.length;s++){let r=e[e.length-1],a=t[s];a.start<=r.start+r.size?r.size=Math.max(r.size,a.start+a.data.byteLength-r.start):e.push({start:a.start,size:a.data.byteLength})}for(let s of e){s.data=new Uint8Array(s.size);for(let r of i(this,N))s.start<=r.start&&r.start<s.start+s.size&&s.data.set(r.data,r.start-s.start);i(this,Q)?(m(this,he,_e).call(this,s.data,s.start),m(this,J,le).call(this)):i(this,K).options.onData?.(s.data,s.start)}i(this,N).length=0}finalize(){i(this,Q)&&m(this,J,le).call(this,!0)}};K=new WeakMap,N=new WeakMap,Q=new WeakMap,B=new WeakMap,_=new WeakMap,he=new WeakSet,_e=function(e,t){let s=i(this,_).findIndex(u=>u.start<=t&&t<u.start+i(this,B));s===-1&&(s=m(this,Ee,Ke).call(this,t));let r=i(this,_)[s],a=t-r.start,o=e.subarray(0,Math.min(i(this,B)-a,e.byteLength));r.data.set(o,a);let l={start:a,end:a+o.byteLength};if(m(this,ke,Ze).call(this,r,l),r.written[0].start===0&&r.written[0].end===i(this,B)&&(r.shouldFlush=!0),i(this,_).length>ui){for(let u=0;u<i(this,_).length-1;u++)i(this,_)[u].shouldFlush=!0;m(this,J,le).call(this)}o.byteLength<e.byteLength&&m(this,he,_e).call(this,e.subarray(o.byteLength),t+o.byteLength)},ke=new WeakSet,Ze=function(e,t){let s=0,r=e.written.length-1,a=-1;for(;s<=r;){let o=Math.floor(s+(r-s+1)/2);e.written[o].start<=t.start?(s=o+1,a=o):r=o-1}for(e.written.splice(a+1,0,t),(a===-1||e.written[a].end<t.start)&&a++;a<e.written.length-1&&e.written[a].end>=e.written[a+1].start;)e.written[a].end=Math.max(e.written[a].end,e.written[a+1].end),e.written.splice(a+1,1)},Ee=new WeakSet,Ke=function(e){let s={start:Math.floor(e/i(this,B))*i(this,B),data:new Uint8Array(i(this,B)),written:[],shouldFlush:!1};return i(this,_).push(s),i(this,_).sort((r,a)=>r.start-a.start),i(this,_).indexOf(s)},J=new WeakSet,le=function(e=!1){for(let t=0;t<i(this,_).length;t++){let s=i(this,_)[t];if(!(!s.shouldFlush&&!e)){for(let r of s.written)i(this,K).options.onData?.(s.data.subarray(r.start,r.end),s.start+r.start);i(this,_).splice(t--,1)}}};var di=class extends ze{constructor(e){super(new Te({onData:(t,s)=>e.stream.write({type:"write",data:t,position:s}),chunked:!0,chunkSize:e.options?.chunkSize}))}},Ae=1e3,mi=["avc","hevc","vp9","av1"],pi=["aac","opus"],ci=2082844800,wi=["strict","offset","cross-track-offset"],h,f,fe,k,T,S,$,H,Oe,R,P,Y,Me,Qe,Be,Je,Ie,Ye,De,et,Ue,tt,ue,xe,M,I,We,it,ee,de,me,Fe,q,te,pe,Ne,vi=class{constructor(e){if(d(this,Me),d(this,Be),d(this,Ie),d(this,De),d(this,Ue),d(this,ue),d(this,M),d(this,We),d(this,ee),d(this,me),d(this,q),d(this,pe),d(this,h,void 0),d(this,f,void 0),d(this,fe,void 0),d(this,k,void 0),d(this,T,null),d(this,S,null),d(this,$,Math.floor(Date.now()/1e3)+ci),d(this,H,[]),d(this,Oe,1),d(this,R,[]),d(this,P,[]),d(this,Y,!1),m(this,Me,Qe).call(this,e),e.video=X(e.video),e.audio=X(e.audio),e.fastStart=X(e.fastStart),this.target=e.target,C(this,h,{firstTimestampBehavior:"strict",...e}),e.target instanceof qe)C(this,f,new li(e.target));else if(e.target instanceof Te)C(this,f,new ze(e.target));else if(e.target instanceof Xe)C(this,f,new di(e.target));else throw new Error(`Invalid target: ${e.target}`);m(this,De,et).call(this),m(this,Be,Je).call(this)}addVideoChunk(e,t,s,r){if(!(e instanceof EncodedVideoChunk))throw new TypeError("addVideoChunk's first argument (sample) must be of type EncodedVideoChunk.");if(t&&typeof t!="object")throw new TypeError("addVideoChunk's second argument (meta), when provided, must be an object.");if(s!==void 0&&(!Number.isFinite(s)||s<0))throw new TypeError("addVideoChunk's third argument (timestamp), when provided, must be a non-negative real number.");if(r!==void 0&&!Number.isFinite(r))throw new TypeError("addVideoChunk's fourth argument (compositionTimeOffset), when provided, must be a real number.");let a=new Uint8Array(e.byteLength);e.copyTo(a),this.addVideoChunkRaw(a,e.type,s??e.timestamp,e.duration,t,r)}addVideoChunkRaw(e,t,s,r,a,o){if(!(e instanceof Uint8Array))throw new TypeError("addVideoChunkRaw's first argument (data) must be an instance of Uint8Array.");if(t!=="key"&&t!=="delta")throw new TypeError("addVideoChunkRaw's second argument (type) must be either 'key' or 'delta'.");if(!Number.isFinite(s)||s<0)throw new TypeError("addVideoChunkRaw's third argument (timestamp) must be a non-negative real number.");if(!Number.isFinite(r)||r<0)throw new TypeError("addVideoChunkRaw's fourth argument (duration) must be a non-negative real number.");if(a&&typeof a!="object")throw new TypeError("addVideoChunkRaw's fifth argument (meta), when provided, must be an object.");if(o!==void 0&&!Number.isFinite(o))throw new TypeError("addVideoChunkRaw's sixth argument (compositionTimeOffset), when provided, must be a real number.");if(m(this,pe,Ne).call(this),!i(this,h).video)throw new Error("No video track declared.");if(typeof i(this,h).fastStart=="object"&&i(this,T).samples.length===i(this,h).fastStart.expectedVideoChunks)throw new Error(`Cannot add more video chunks than specified in 'fastStart' (${i(this,h).fastStart.expectedVideoChunks}).`);let l=m(this,ue,xe).call(this,i(this,T),e,t,s,r,a,o);if(i(this,h).fastStart==="fragmented"&&i(this,S)){for(;i(this,P).length>0&&i(this,P)[0].decodeTimestamp<=l.decodeTimestamp;){let u=i(this,P).shift();m(this,M,I).call(this,i(this,S),u)}l.decodeTimestamp<=i(this,S).lastDecodeTimestamp?m(this,M,I).call(this,i(this,T),l):i(this,R).push(l)}else m(this,M,I).call(this,i(this,T),l)}addAudioChunk(e,t,s){if(!(e instanceof EncodedAudioChunk))throw new TypeError("addAudioChunk's first argument (sample) must be of type EncodedAudioChunk.");if(t&&typeof t!="object")throw new TypeError("addAudioChunk's second argument (meta), when provided, must be an object.");if(s!==void 0&&(!Number.isFinite(s)||s<0))throw new TypeError("addAudioChunk's third argument (timestamp), when provided, must be a non-negative real number.");let r=new Uint8Array(e.byteLength);e.copyTo(r),this.addAudioChunkRaw(r,e.type,s??e.timestamp,e.duration,t)}addAudioChunkRaw(e,t,s,r,a){if(!(e instanceof Uint8Array))throw new TypeError("addAudioChunkRaw's first argument (data) must be an instance of Uint8Array.");if(t!=="key"&&t!=="delta")throw new TypeError("addAudioChunkRaw's second argument (type) must be either 'key' or 'delta'.");if(!Number.isFinite(s)||s<0)throw new TypeError("addAudioChunkRaw's third argument (timestamp) must be a non-negative real number.");if(!Number.isFinite(r)||r<0)throw new TypeError("addAudioChunkRaw's fourth argument (duration) must be a non-negative real number.");if(a&&typeof a!="object")throw new TypeError("addAudioChunkRaw's fifth argument (meta), when provided, must be an object.");if(m(this,pe,Ne).call(this),!i(this,h).audio)throw new Error("No audio track declared.");if(typeof i(this,h).fastStart=="object"&&i(this,S).samples.length===i(this,h).fastStart.expectedAudioChunks)throw new Error(`Cannot add more audio chunks than specified in 'fastStart' (${i(this,h).fastStart.expectedAudioChunks}).`);let o=m(this,ue,xe).call(this,i(this,S),e,t,s,r,a);if(i(this,h).fastStart==="fragmented"&&i(this,T)){for(;i(this,R).length>0&&i(this,R)[0].decodeTimestamp<=o.decodeTimestamp;){let l=i(this,R).shift();m(this,M,I).call(this,i(this,T),l)}o.decodeTimestamp<=i(this,T).lastDecodeTimestamp?m(this,M,I).call(this,i(this,S),o):i(this,P).push(o)}else m(this,M,I).call(this,i(this,S),o)}finalize(){if(i(this,Y))throw new Error("Cannot finalize a muxer more than once.");if(i(this,h).fastStart==="fragmented"){for(let t of i(this,R))m(this,M,I).call(this,i(this,T),t);for(let t of i(this,P))m(this,M,I).call(this,i(this,S),t);m(this,me,Fe).call(this,!1)}else i(this,T)&&m(this,ee,de).call(this,i(this,T)),i(this,S)&&m(this,ee,de).call(this,i(this,S));let e=[i(this,T),i(this,S)].filter(Boolean);if(i(this,h).fastStart==="in-memory"){let t;for(let r=0;r<2;r++){let a=re(e,i(this,$)),o=i(this,f).measureBox(a);t=i(this,f).measureBox(i(this,k));let l=i(this,f).pos+o+t;for(let u of i(this,H)){u.offset=l;for(let{data:g}of u.samples)l+=g.byteLength,t+=g.byteLength}if(l<2**32)break;t>=2**32&&(i(this,k).largeSize=!0)}let s=re(e,i(this,$));i(this,f).writeBox(s),i(this,k).size=t,i(this,f).writeBox(i(this,k));for(let r of i(this,H))for(let a of r.samples)i(this,f).write(a.data),a.data=null}else if(i(this,h).fastStart==="fragmented"){let t=i(this,f).pos,s=ti(e);i(this,f).writeBox(s);let r=i(this,f).pos-t;i(this,f).seek(i(this,f).pos-4),i(this,f).writeU32(r)}else{let t=i(this,f).offsets.get(i(this,k)),s=i(this,f).pos-t;i(this,k).size=s,i(this,k).largeSize=s>=2**32,i(this,f).patchBox(i(this,k));let r=re(e,i(this,$));if(typeof i(this,h).fastStart=="object"){i(this,f).seek(i(this,fe)),i(this,f).writeBox(r);let a=t-i(this,f).pos;i(this,f).writeBox(ct(a))}else i(this,f).writeBox(r)}m(this,q,te).call(this),i(this,f).finalize(),C(this,Y,!0)}};return h=new WeakMap,f=new WeakMap,fe=new WeakMap,k=new WeakMap,T=new WeakMap,S=new WeakMap,$=new WeakMap,H=new WeakMap,Oe=new WeakMap,R=new WeakMap,P=new WeakMap,Y=new WeakMap,Me=new WeakSet,Qe=function(e){if(typeof e!="object")throw new TypeError("The muxer requires an options object to be passed to its constructor.");if(!(e.target instanceof ae))throw new TypeError("The target must be provided and an instance of Target.");if(e.video){if(!mi.includes(e.video.codec))throw new TypeError(`Unsupported video codec: ${e.video.codec}`);if(!Number.isInteger(e.video.width)||e.video.width<=0)throw new TypeError(`Invalid video width: ${e.video.width}. Must be a positive integer.`);if(!Number.isInteger(e.video.height)||e.video.height<=0)throw new TypeError(`Invalid video height: ${e.video.height}. Must be a positive integer.`);const t=e.video.rotation;if(typeof t=="number"&&![0,90,180,270].includes(t))throw new TypeError(`Invalid video rotation: ${t}. Has to be 0, 90, 180 or 270.`);if(Array.isArray(t)&&(t.length!==9||t.some(s=>typeof s!="number")))throw new TypeError(`Invalid video transformation matrix: ${t.join()}`);if(e.video.frameRate!==void 0&&(!Number.isInteger(e.video.frameRate)||e.video.frameRate<=0))throw new TypeError(`Invalid video frame rate: ${e.video.frameRate}. Must be a positive integer.`)}if(e.audio){if(!pi.includes(e.audio.codec))throw new TypeError(`Unsupported audio codec: ${e.audio.codec}`);if(!Number.isInteger(e.audio.numberOfChannels)||e.audio.numberOfChannels<=0)throw new TypeError(`Invalid number of audio channels: ${e.audio.numberOfChannels}. Must be a positive integer.`);if(!Number.isInteger(e.audio.sampleRate)||e.audio.sampleRate<=0)throw new TypeError(`Invalid audio sample rate: ${e.audio.sampleRate}. Must be a positive integer.`)}if(e.firstTimestampBehavior&&!wi.includes(e.firstTimestampBehavior))throw new TypeError(`Invalid first timestamp behavior: ${e.firstTimestampBehavior}`);if(typeof e.fastStart=="object"){if(e.video){if(e.fastStart.expectedVideoChunks===void 0)throw new TypeError("'fastStart' is an object but is missing property 'expectedVideoChunks'.");if(!Number.isInteger(e.fastStart.expectedVideoChunks)||e.fastStart.expectedVideoChunks<0)throw new TypeError("'expectedVideoChunks' must be a non-negative integer.")}if(e.audio){if(e.fastStart.expectedAudioChunks===void 0)throw new TypeError("'fastStart' is an object but is missing property 'expectedAudioChunks'.");if(!Number.isInteger(e.fastStart.expectedAudioChunks)||e.fastStart.expectedAudioChunks<0)throw new TypeError("'expectedAudioChunks' must be a non-negative integer.")}}else if(![!1,"in-memory","fragmented"].includes(e.fastStart))throw new TypeError("'fastStart' option must be false, 'in-memory', 'fragmented' or an object.");if(e.minFragmentDuration!==void 0&&(!Number.isFinite(e.minFragmentDuration)||e.minFragmentDuration<0))throw new TypeError("'minFragmentDuration' must be a non-negative number.")},Be=new WeakSet,Je=function(){if(i(this,f).writeBox(pt({holdsAvc:i(this,h).video?.codec==="avc",fragmented:i(this,h).fastStart==="fragmented"})),C(this,fe,i(this,f).pos),i(this,h).fastStart==="in-memory")C(this,k,Se(!1));else if(i(this,h).fastStart!=="fragmented"){if(typeof i(this,h).fastStart=="object"){let e=m(this,Ie,Ye).call(this);i(this,f).seek(i(this,f).pos+e)}C(this,k,Se(!0)),i(this,f).writeBox(i(this,k))}m(this,q,te).call(this)},Ie=new WeakSet,Ye=function(){if(typeof i(this,h).fastStart!="object")return;let e=0,t=[i(this,h).fastStart.expectedVideoChunks,i(this,h).fastStart.expectedAudioChunks];for(let s of t)s&&(e+=8*Math.ceil(.6666666666666666*s),e+=4*s,e+=12*Math.ceil(.6666666666666666*s),e+=4*s,e+=8*s);return e+=4096,e},De=new WeakSet,et=function(){if(i(this,h).video&&C(this,T,{id:1,info:{type:"video",codec:i(this,h).video.codec,width:i(this,h).video.width,height:i(this,h).video.height,rotation:i(this,h).video.rotation??0,decoderConfig:null},timescale:i(this,h).video.frameRate??57600,samples:[],finalizedChunks:[],currentChunk:null,firstDecodeTimestamp:void 0,lastDecodeTimestamp:-1,timeToSampleTable:[],compositionTimeOffsetTable:[],lastTimescaleUnits:null,lastSample:null,compactlyCodedChunkTable:[]}),i(this,h).audio&&(C(this,S,{id:i(this,h).video?2:1,info:{type:"audio",codec:i(this,h).audio.codec,numberOfChannels:i(this,h).audio.numberOfChannels,sampleRate:i(this,h).audio.sampleRate,decoderConfig:null},timescale:i(this,h).audio.sampleRate,samples:[],finalizedChunks:[],currentChunk:null,firstDecodeTimestamp:void 0,lastDecodeTimestamp:-1,timeToSampleTable:[],compositionTimeOffsetTable:[],lastTimescaleUnits:null,lastSample:null,compactlyCodedChunkTable:[]}),i(this,h).audio.codec==="aac")){let e=m(this,Ue,tt).call(this,2,i(this,h).audio.sampleRate,i(this,h).audio.numberOfChannels);i(this,S).info.decoderConfig={codec:i(this,h).audio.codec,description:e,numberOfChannels:i(this,h).audio.numberOfChannels,sampleRate:i(this,h).audio.sampleRate}}},Ue=new WeakSet,tt=function(e,t,s){let a=[96e3,88200,64e3,48e3,44100,32e3,24e3,22050,16e3,12e3,11025,8e3,7350].indexOf(t),o=s,l="";l+=e.toString(2).padStart(5,"0"),l+=a.toString(2).padStart(4,"0"),a===15&&(l+=t.toString(2).padStart(24,"0")),l+=o.toString(2).padStart(4,"0");let u=Math.ceil(l.length/8)*8;l=l.padEnd(u,"0");let g=new Uint8Array(l.length/8);for(let b=0;b<l.length;b+=8)g[b/8]=parseInt(l.slice(b,b+8),2);return g},ue=new WeakSet,xe=function(e,t,s,r,a,o,l){let u=r/1e6,g=(r-(l??0))/1e6,b=a/1e6,U=m(this,We,it).call(this,u,g,e);return u=U.presentationTimestamp,g=U.decodeTimestamp,o?.decoderConfig&&(e.info.decoderConfig===null?e.info.decoderConfig=o.decoderConfig:Object.assign(e.info.decoderConfig,o.decoderConfig)),{presentationTimestamp:u,decodeTimestamp:g,duration:b,data:t,size:t.byteLength,type:s,timescaleUnitsToNextSample:O(b,e.timescale)}},M=new WeakSet,I=function(e,t){i(this,h).fastStart!=="fragmented"&&e.samples.push(t);const s=O(t.presentationTimestamp-t.decodeTimestamp,e.timescale);if(e.lastTimescaleUnits!==null){let a=O(t.decodeTimestamp,e.timescale,!1),o=Math.round(a-e.lastTimescaleUnits);if(e.lastTimescaleUnits+=o,e.lastSample.timescaleUnitsToNextSample=o,i(this,h).fastStart!=="fragmented"){let l=se(e.timeToSampleTable);l.sampleCount===1?(l.sampleDelta=o,l.sampleCount++):l.sampleDelta===o?l.sampleCount++:(l.sampleCount--,e.timeToSampleTable.push({sampleCount:2,sampleDelta:o}));const u=se(e.compositionTimeOffsetTable);u.sampleCompositionTimeOffset===s?u.sampleCount++:e.compositionTimeOffsetTable.push({sampleCount:1,sampleCompositionTimeOffset:s})}}else e.lastTimescaleUnits=0,i(this,h).fastStart!=="fragmented"&&(e.timeToSampleTable.push({sampleCount:1,sampleDelta:O(t.duration,e.timescale)}),e.compositionTimeOffsetTable.push({sampleCount:1,sampleCompositionTimeOffset:s}));e.lastSample=t;let r=!1;if(!e.currentChunk)r=!0;else{let a=t.presentationTimestamp-e.currentChunk.startTimestamp;if(i(this,h).fastStart==="fragmented"){let o=i(this,T)??i(this,S);const l=i(this,h).minFragmentDuration??1;e===o&&t.type==="key"&&a>=l&&(r=!0,m(this,me,Fe).call(this))}else r=a>=.5}r&&(e.currentChunk&&m(this,ee,de).call(this,e),e.currentChunk={startTimestamp:t.presentationTimestamp,samples:[]}),e.currentChunk.samples.push(t)},We=new WeakSet,it=function(e,t,s){const r=i(this,h).firstTimestampBehavior==="strict",a=s.lastDecodeTimestamp===-1;if(r&&a&&t!==0)throw new Error(`The first chunk for your media track must have a timestamp of 0 (received DTS=${t}).Non-zero first timestamps are often caused by directly piping frames or audio data from a MediaStreamTrack into the encoder. Their timestamps are typically relative to the age of thedocument, which is probably what you want.
+
+If you want to offset all timestamps of a track such that the first one is zero, set firstTimestampBehavior: 'offset' in the options.
+`);if(i(this,h).firstTimestampBehavior==="offset"||i(this,h).firstTimestampBehavior==="cross-track-offset"){s.firstDecodeTimestamp===void 0&&(s.firstDecodeTimestamp=t);let l;i(this,h).firstTimestampBehavior==="offset"?l=s.firstDecodeTimestamp:l=Math.min(i(this,T)?.firstDecodeTimestamp??1/0,i(this,S)?.firstDecodeTimestamp??1/0),t-=l,e-=l}if(t<s.lastDecodeTimestamp)throw new Error(`Timestamps must be monotonically increasing (DTS went from ${s.lastDecodeTimestamp*1e6} to ${t*1e6}).`);return s.lastDecodeTimestamp=t,{presentationTimestamp:e,decodeTimestamp:t}},ee=new WeakSet,de=function(e){if(i(this,h).fastStart==="fragmented")throw new Error("Can't finalize individual chunks if 'fastStart' is set to 'fragmented'.");if(e.currentChunk){if(e.finalizedChunks.push(e.currentChunk),i(this,H).push(e.currentChunk),(e.compactlyCodedChunkTable.length===0||se(e.compactlyCodedChunkTable).samplesPerChunk!==e.currentChunk.samples.length)&&e.compactlyCodedChunkTable.push({firstChunk:e.finalizedChunks.length,samplesPerChunk:e.currentChunk.samples.length}),i(this,h).fastStart==="in-memory"){e.currentChunk.offset=0;return}e.currentChunk.offset=i(this,f).pos;for(let t of e.currentChunk.samples)i(this,f).write(t.data),t.data=null;m(this,q,te).call(this)}},me=new WeakSet,Fe=function(e=!0){if(i(this,h).fastStart!=="fragmented")throw new Error("Can't finalize a fragment unless 'fastStart' is set to 'fragmented'.");let t=[i(this,T),i(this,S)].filter(u=>u&&u.currentChunk);if(t.length===0)return;let s=ut(this,Oe)._++;if(s===1){let u=re(t,i(this,$),!0);i(this,f).writeBox(u)}let r=i(this,f).pos,a=$e(s,t);i(this,f).writeBox(a);{let u=Se(!1),g=0;for(let U of t)for(let ie of U.currentChunk.samples)g+=ie.size;let b=i(this,f).measureBox(u)+g;b>=4294967296&&(u.largeSize=!0,b=i(this,f).measureBox(u)+g),u.size=b,i(this,f).writeBox(u)}for(let u of t){u.currentChunk.offset=i(this,f).pos,u.currentChunk.moofOffset=r;for(let g of u.currentChunk.samples)i(this,f).write(g.data),g.data=null}let o=i(this,f).pos;i(this,f).seek(i(this,f).offsets.get(a));let l=$e(s,t);i(this,f).writeBox(l),i(this,f).seek(o);for(let u of t)u.finalizedChunks.push(u.currentChunk),i(this,H).push(u.currentChunk),u.currentChunk=null;e&&m(this,q,te).call(this)},q=new WeakSet,te=function(){i(this,f)instanceof ze&&i(this,f).flush()},pe=new WeakSet,Ne=function(){if(i(this,Y))throw new Error("Cannot add new video or audio chunks after the file has been finalized.")},ft(Re)})();typeof module=="object"&&typeof module.exports=="object"&&Object.assign(module.exports,Mp4Muxer);
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const app=$('app'),stage=$('stage'),live=$('live'),out=$('out'),ctx=out.getContext('2d'),ink=$('ink'),ictx=ink.getContext('2d');
+const cap=document.createElement('canvas'),cctx=cap.getContext('2d');
+const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const KEEP=30; // seconds kept for replay and clips (60 fps)
+const S={delay:5,facing:'user',mirror:true,zoom:{}};
+try{Object.assign(S,JSON.parse(localStorage.getItem('delayMirror2')||'{}'))}catch(e){}
+if(typeof S.zoom!=='object'||!S.zoom)S.zoom={};
+function save(){try{localStorage.setItem('delayMirror2',JSON.stringify({delay:S.delay,facing:S.facing,mirror:S.mirror,zoom:S.zoom}))}catch(e){}}
+
+let stream=null,frames=[],snap=null,inflight=0,decoding=false,shownT=-1,gen=0,capTimer=0,lastBuf='';
+let split=false,drawing=false,locked=false,mini=false;
+const R={on:false,clip:false,playing:false,speed:1,pt:0,last:0};
+let inI=0,outI=0;
+// zoom: hardware (camera) when supported, otherwise digital crop baked into the recording
+let Z=1,zMin=1,zMax=5,zF=1,hw=false,zPending=null;
+
+const fmt=d=>d.toFixed(1)+'s';
+const VIRT=/dual|triple|مزدوج|ثلاثي/i;
+
+function ui(){
+  const c=app.classList;
+  c.toggle('mir',S.mirror);c.toggle('split',split);c.toggle('drawing',drawing);c.toggle('locked',locked);
+  c.toggle('mini',mini);c.toggle('rev',R.on);c.toggle('cl',R.on&&R.clip);c.toggle('off',!stream);
+  $('dTxt').textContent=fmt(S.delay);$('dOut').textContent=fmt(S.delay);$('delay').value=S.delay;
+  $('tagDel').textContent=R.on?'REPLAY':'−'+fmt(S.delay);
+  $('mirror').setAttribute('aria-pressed',S.mirror);$('split').setAttribute('aria-pressed',split);
+  $('draw').setAttribute('aria-pressed',drawing);$('clear').hidden=!drawing;
+  $('main').hidden=R.on;$('review').hidden=!R.on;
+  $('clipT').setAttribute('aria-pressed',R.clip);$('clipBox').hidden=!R.clip;$('sel').hidden=!R.clip;
+  $('playB').textContent=R.playing?'❚❚':'▶';$('playB').setAttribute('aria-label',R.playing?'Pause replay':'Play');
+  $('speedB').textContent=R.speed===1?'1×':R.speed===0.5?'½×':'¼×';
+}
+function zoomLabel(){
+  $('zoomTag').textContent='Zoom: '+(Z*zF).toFixed(1)+'×';
+}
+
+/* ---------- camera ---------- */
+function errMsg(e){
+  if(!window.isSecureContext)return 'The camera only works on a secure page. Open this file in Chrome, or from an https link in Safari.';
+  if(e&&e.name==='NotAllowedError')return 'Camera access was blocked. Allow the camera for this page in your browser settings, then try again. (Inside the Claude app the camera is always blocked — open the page in Safari.)';
+  if(e&&e.name==='NotFoundError')return 'No camera was found on this device.';
+  if(e&&e.name==='NotReadableError')return 'The camera is busy in another app. Close it and try again.';
+  return 'Couldn’t open the camera'+(e&&e.message?': '+e.message:'.');
+}
+async function listCams(){try{return (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.label)}catch(e){return []}}
+// On iPhone the multi-lens back camera covers ultra wide → telephoto through zoom
+function pickVirtual(cams){return cams.find(d=>/triple|ثلاثي/i.test(d.label))||cams.find(d=>/dual wide|مزدوج.*واسع/i.test(d.label))||cams.find(d=>VIRT.test(d.label))}
+function stopCam(){gen++;clearInterval(capTimer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+
+async function start(retried){
+  $('err').textContent='';
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('err').textContent=errMsg();$('start').hidden=false;return}
+  stopCam();
+  const v={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}};
+  let virt=null;
+  if(S.facing==='environment'){virt=pickVirtual(await listCams());if(virt)v.deviceId={exact:virt.deviceId}}
+  if(!virt)v.facingMode=S.facing;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:v})}
+  catch(e){
+    if(virt&&!retried){S.facing='environment';return startPlain(e)}
+    $('err').textContent=errMsg(e);$('start').hidden=false;ui();return;
+  }
+  // First run: camera names only appear after permission is granted
+  if(S.facing==='environment'&&!virt&&!retried){const vv=pickVirtual(await listCams());if(vv)return start(true)}
+  live.srcObject=stream;try{await live.play()}catch(e){}
+  frames=[];snap=null;R.on=false;shownT=-1;ctx.clearRect(0,0,out.width,out.height);
+  setupZoom();
+  $('start').hidden=true;ui();loopCap();
+  try{if(navigator.wakeLock)await navigator.wakeLock.request('screen')}catch(e){}
+}
+async function startPlain(){
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:S.facing,width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}}})}
+  catch(e){$('err').textContent=errMsg(e);$('start').hidden=false;ui();return}
+  live.srcObject=stream;try{await live.play()}catch(e){}
+  frames=[];snap=null;R.on=false;shownT=-1;setupZoom();$('start').hidden=true;ui();loopCap();
+}
+
+function setupZoom(){
+  const t=stream&&stream.getVideoTracks()[0];let c={};
+  try{c=t&&t.getCapabilities?t.getCapabilities():{}}catch(e){}
+  hw=!!(c.zoom&&c.zoom.max>c.zoom.min);
+  if(hw){
+    zMin=c.zoom.min;
+    // iPhone multi-lens cameras count zoom from the ultra wide: device 1 = 0.5× in the Camera app
+    zF=VIRT.test(t.label)&&zMin>=1?0.5:1;
+    zMax=Math.min(c.zoom.max,10/zF);
+  }else{zMin=1;zMax=5;zF=1}
+  const saved=S.zoom[S.facing];
+  const def=hw&&zF===0.5?Math.min(zMax,2):zMin;   // start at the normal 1× view
+  applyZoom(typeof saved==='number'?saved:def,true);
+}
+function applyZoom(z,now){
+  Z=Math.min(zMax,Math.max(zMin,z));zoomLabel();
+  const tag=$('zoomTag');tag.classList.remove('dim');clearTimeout(applyZoom.tm);applyZoom.tm=setTimeout(()=>tag.classList.add('dim'),1200);
+  if(!hw)return;
+  if(now){pushZoom();return}
+  if(zPending)return;
+  zPending=requestAnimationFrame(pushZoom);
+}
+function pushZoom(){
+  zPending=null;
+  const t=stream&&stream.getVideoTracks()[0];
+  if(t&&hw)t.applyConstraints({advanced:[{zoom:Z}]}).catch(()=>{});
+}
+
+/* ---------- recording buffer ---------- */
+// Frames are compressed in a background worker when the browser allows it, so the screen never stalls
+const WSRC=`let c,x;self.onmessage=async e=>{const d=e.data;try{if(!c||c.width!==d.w||c.height!==d.h){c=new OffscreenCanvas(d.w,d.h);x=c.getContext('2d')}const f=d.frame,k=f.width/d.vw,q=f.height/d.vh;x.drawImage(f,d.sx*k,d.sy*q,d.sw*k,d.sh*q,0,0,d.w,d.h);f.close();const b=await c.convertToBlob({type:'image/jpeg',quality:0.72});postMessage({id:d.id,b})}catch(err){try{d.frame.close()}catch(_){}postMessage({id:d.id,err:String(err)})}}`;
+let worker=null,wOK=false,seq=0;const pend=new Map();
+try{
+  if(window.createImageBitmap&&window.OffscreenCanvas&&OffscreenCanvas.prototype.convertToBlob){
+    worker=new Worker(URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})));wOK=true;
+    worker.onmessage=e=>{
+      const d=e.data,p=pend.get(d.id);pend.delete(d.id);inflight--;
+      if(d.err){wOK=false;return}
+      if(p&&p.g===gen&&d.b)addFrame(p.t,d.b);
+    };
+    worker.onerror=()=>{wOK=false};
+  }
+}catch(e){wOK=false}
+function addFrame(t,b){
+  const f={t,b};
+  if(frames.length&&frames[frames.length-1].t>t){frames.push(f);frames.sort((a,c)=>a.t-c.t)}else frames.push(f);
+  const lim=performance.now()-(Math.max(S.delay,KEEP)+1.5)*1000;
+  let i=0;while(i<frames.length-1&&frames[i].t<lim)i++;
+  if(i)frames.splice(0,i);
+}
+function grab(ts){
+  const vw=live.videoWidth,vh=live.videoHeight;
+  if(!stream||!vw||inflight>5)return;
+  const sc=Math.min(1,960/Math.max(vw,vh)),w=Math.round(vw*sc)&~1,h=Math.round(vh*sc)&~1;
+  const dz=hw?1:Z,sw=vw/dz,sh=vh/dz,sx=(vw-sw)/2,sy=(vh-sh)/2;
+  const now=performance.now(),t=(ts&&Math.abs(ts-now)<1000)?ts:now,g=gen;
+  if(wOK){
+    // createImageBitmap copies the frame upright, exactly as the video shows it
+    const id=++seq;pend.set(id,{t,g});inflight++;
+    createImageBitmap(live).then(bm=>{
+      // Safety check: if the copy's shape doesn't match the video's, stop using this path
+      if((bm.width>bm.height)!==(vw>vh)&&bm.width!==bm.height){bm.close();wOK=false;pend.delete(id);inflight--;return}
+      worker.postMessage({id,frame:bm,w,h,sx,sy,sw,sh,vw,vh},[bm]);
+    }).catch(()=>{pend.delete(id);inflight--;wOK=false});
+    return;
+  }
+  if(cap.width!==w||cap.height!==h){cap.width=w;cap.height=h}
+  cctx.drawImage(live,sx,sy,sw,sh,0,0,w,h);
+  inflight++;
+  cap.toBlob(b=>{inflight--;if(b&&g===gen)addFrame(t,b)},'image/jpeg',0.72);
+}
+function loopCap(){
+  const g=gen;
+  if('requestVideoFrameCallback' in live){
+    const f=(now,md)=>{if(g!==gen)return;grab(md&&md.captureTime?md.captureTime:now);live.requestVideoFrameCallback(f)};
+    live.requestVideoFrameCallback(f);
+  }else capTimer=setInterval(()=>grab(),16);
+}
+function idx(arr,t){let lo=0,hi=arr.length-1,r=0;while(lo<=hi){const m=(lo+hi)>>1;if(arr[m].t<=t){r=m;lo=m+1}else hi=m-1}return r}
+function draw(f){
+  decoding=true;
+  createImageBitmap(f.b).then(bm=>{
+    if(out.width!==bm.width||out.height!==bm.height){out.width=bm.width;out.height=bm.height}
+    ctx.drawImage(bm,0,0);if(bm.close)bm.close();shownT=f.t;
+  }).catch(()=>{}).finally(()=>{decoding=false});
+}
+function showBuf(now){
+  const total=S.delay*1000,rem=frames.length?Math.max(0,frames[0].t+total-now):total;
+  const key=Math.ceil(rem/1000)+'|'+Math.round((1-rem/total)*50);
+  if(key===lastBuf)return;lastBuf=key;
+  $('buf').hidden=false;$('bufN').textContent=Math.max(1,Math.ceil(rem/1000));
+  $('arc').style.strokeDashoffset=276.5*(rem/total);
+}
+function tick(){
+  requestAnimationFrame(tick);
+  if(!stream)return;
+  const now=performance.now();let f=null;
+  if(R.on&&snap){
+    if(R.playing){
+      R.pt+=(now-R.last)*R.speed;
+      const lo=R.clip?snap[Math.min(inI,outI)].t:snap[0].t,hi=R.clip?snap[Math.max(inI,outI)].t:snap[snap.length-1].t;
+      if(R.pt>hi||R.pt<lo)R.pt=lo;
+      const i=idx(snap,R.pt);if(+$('scrub').value!==i){$('scrub').value=i;showScrub()}
+    }
+    R.last=now;
+    f=snap[+$('scrub').value];
+  }else{
+    const target=now-S.delay*1000;
+    if(!frames.length||frames[0].t>target){showBuf(now);return}
+    if(lastBuf){$('buf').hidden=true;lastBuf=''}
+    f=frames[idx(frames,target)];
+  }
+  if(f&&f.t!==shownT&&!decoding)draw(f);
+}
+requestAnimationFrame(tick);
+
+/* ---------- review: pause / clip ---------- */
+function showScrub(){
+  if(!snap)return;
+  const i=+$('scrub').value;
+  $('sOut').textContent=((snap[i].t-snap[snap.length-1].t)/1000).toFixed(1)+'s';
+}
+function enterReview(mode){
+  if(!stream)return;
+  const s=frames.slice();          // everything recorded up to this moment
+  if(s.length<2)return;
+  snap=s;
+  const now=performance.now(),at=idx(s,now-S.delay*1000);   // the frame on screen right now
+  R.on=true;R.clip=mode==='clip';R.playing=false;R.last=now;R.pt=s[at].t;
+  $('scrub').max=s.length-1;$('scrub').value=at;showScrub();
+  if(R.clip){inI=Math.min(at,s.length-2);outI=s.length-1}   // clip = what you're watching → the moment you pressed
+  else{inI=0;outI=s.length-1}
+  updSel();
+  $('delayPop').hidden=true;ui();
+  if(R.clip)prepare();
+}
+function exitReview(){cancelJob();R.on=false;R.playing=false;snap=null;shownT=-1;ui()}
+function step(n){
+  if(!snap)return;R.playing=false;
+  const s=$('scrub');s.value=Math.min(+s.max,Math.max(0,+s.value+n));R.pt=snap[+s.value].t;showScrub();ui();
+}
+function updSel(){
+  if(!snap)return;
+  const n=Math.max(1,snap.length-1),a=Math.min(inI,outI),b=Math.max(inI,outI);
+  $('sel').style.left='calc(10px + (100% - 20px)*'+(a/n)+')';
+  $('sel').style.width='calc((100% - 20px)*'+((b-a)/n)+')';
+  clipStatus();
+}
+
+/* ---------- saving a clip ----------
+   The video is made in the background as soon as a clip is chosen, so that
+   tapping Save can open the iPhone share sheet straight away ("Save Video" → Photos). */
+function stamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const hasWC=()=>!!(window.VideoEncoder&&window.VideoFrame&&window.Mp4Muxer);
+const canRecord=()=>hasWC()||!!(window.MediaRecorder&&HTMLCanvasElement.prototype.captureStream);
+async function encode(fr,mirror,onPct,stopped){
+  if(hasWC()){
+    try{return await encodeWC(fr,mirror,onPct,stopped)}
+    catch(e){if(stopped())return null}   // fall back to the slower real-time method
+  }
+  return encodeRT(fr,mirror,onPct,stopped);
+}
+function fitDraw(ex,bm,w,h,mirror){
+  if(bm.width===w&&bm.height===h){ex.drawImage(bm,0,0,w,h);return}
+  ex.save();ex.setTransform(1,0,0,1,0,0);ex.fillStyle='#000';ex.fillRect(0,0,w,h);ex.restore();
+  const k=Math.min(w/bm.width,h/bm.height),dw=bm.width*k,dh=bm.height*k;
+  ex.drawImage(bm,(w-dw)/2,(h-dh)/2,dw,dh);
+}
+// Fast, exact: every stored frame goes into the MP4 at its own timestamp (60 fps, nothing dropped)
+async function encodeWC(fr,mirror,onPct,stopped){
+  const first=await createImageBitmap(fr[0].b),w=first.width&~1,h=first.height&~1;
+  let cfg=null;
+  for(const codec of ['avc1.640028','avc1.4d0028','avc1.42e028','avc1.42e020']){
+    const c={codec,width:w,height:h,bitrate:8e6,framerate:60,avc:{format:'avc'}};
+    try{if((await VideoEncoder.isConfigSupported(c)).supported){cfg=c;break}}catch(e){}
+  }
+  if(!cfg){if(first.close)first.close();throw new Error('No H.264 encoder')}
+  const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:w,height:h,frameRate:60},fastStart:'in-memory',firstTimestampBehavior:'offset'});
+  let err=null;
+  const enc=new VideoEncoder({output:(ch,meta)=>muxer.addVideoChunk(ch,meta),error:e=>{err=e}});
+  enc.configure(cfg);
+  const ec=document.createElement('canvas');ec.width=w;ec.height=h;
+  const ex=ec.getContext('2d');
+  if(mirror)ex.setTransform(-1,0,0,1,w,0);
+  const base=fr[0].t,n=fr.length;
+  try{
+    for(let i=0;i<n;i++){
+      if(stopped()){try{enc.close()}catch(e){}return null}
+      if(err)throw err;
+      const bm=i===0?first:await createImageBitmap(fr[i].b);
+      fitDraw(ex,bm,w,h,mirror);if(bm.close)bm.close();
+      const next=i<n-1?fr[i+1].t:fr[i].t+1000/60;
+      const vf=new VideoFrame(ec,{timestamp:Math.round((fr[i].t-base)*1000),duration:Math.max(1,Math.round((next-fr[i].t)*1000))});
+      enc.encode(vf,{keyFrame:i%60===0});vf.close();
+      while(enc.encodeQueueSize>8)await sleep(2);
+      if(i%10===0)onPct(Math.round(i/(n-1)*100));
+    }
+    await enc.flush();
+  }finally{try{enc.close()}catch(e){}}
+  if(err)throw err;
+  if(stopped())return null;
+  muxer.finalize();
+  onPct(100);
+  return {blob:new Blob([muxer.target.buffer],{type:'video/mp4'}),type:'video/mp4',ext:'mp4',dur:fr[n-1].t-base};
+}
+// Older browsers: replay the frames into a recorder in real time
+async function encodeRT(fr,mirror,onPct,stopped){
+  const mime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  const first=await createImageBitmap(fr[0].b),w=first.width,h=first.height;
+  const ec=document.createElement('canvas');ec.width=w;ec.height=h;
+  const ex=ec.getContext('2d');
+  if(mirror)ex.setTransform(-1,0,0,1,w,0);
+  const st=ec.captureStream(60),opts={videoBitsPerSecond:8e6};if(mime)opts.mimeType=mime;
+  const rec=new MediaRecorder(st,opts),chunks=[];
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  const done=new Promise(r=>{rec.onstop=r});
+  rec.start(500);
+  ex.drawImage(first,0,0);if(first.close)first.close();
+  const t0=performance.now(),base=fr[0].t;
+  for(let i=1;i<fr.length&&!stopped();i++){
+    const bm=await createImageBitmap(fr[i].b);
+    const wait=t0+(fr[i].t-base)-performance.now();if(wait>0)await sleep(wait);
+    fitDraw(ex,bm,ec.width,ec.height);if(bm.close)bm.close();
+    onPct(Math.round(i/(fr.length-1)*100));
+  }
+  await sleep(120);rec.stop();await done;st.getTracks().forEach(t=>t.stop());
+  if(stopped())return null;
+  const type=(rec.mimeType||mime||'video/webm').split(';')[0];
+  return {blob:new Blob(chunks,{type}),type,ext:type.includes('mp4')?'mp4':'webm',dur:fr[fr.length-1].t-base};
+}
+let job=null,prepTimer=0;
+function selKey(){return Math.min(inI,outI)+'-'+Math.max(inI,outI)+'-'+S.mirror}
+function cancelJob(){clearTimeout(prepTimer);if(job)job.stop=true;job=null}
+function prepare(){
+  cancelJob();
+  if(!snap||!R.clip||!canRecord())return clipStatus();
+  const a=Math.min(inI,outI),b=Math.max(inI,outI);
+  if(b-a<1)return clipStatus();
+  const j={key:selKey(),pct:0,res:null,err:null,stop:false};job=j;
+  j.promise=encode(snap.slice(a,b+1),S.mirror,p=>{j.pct=p;if(job===j)clipStatus()},()=>j.stop)
+    .then(r=>{j.res=r}).catch(e=>{j.err=e}).finally(()=>{if(job===j)clipStatus()});
+  clipStatus();
+}
+function prepareSoon(){clearTimeout(prepTimer);if(job)job.stop=true;job=null;clipStatus();prepTimer=setTimeout(prepare,500)}
+function clipStatus(){
+  if(!snap)return;
+  const a=Math.min(inI,outI),b=Math.max(inI,outI);
+  let t=((snap[b].t-snap[a].t)/1000).toFixed(1)+'s';
+  if(job&&job.res)t+=' · ready';else if(job&&!job.err)t+=' · '+job.pct+'%';
+  $('clipInfo').textContent=t;
+  $('save').textContent=job&&job.res?(IOS?'Save to Photos':'Save'):'Save';
+}
+function fileOf(r){return new File([r.blob],'delay-clip-'+stamp()+'.'+r.ext,{type:r.type})}
+function shareable(f){try{return !!(navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){return false}}
+
+async function saveClip(){
+  if(!snap)return;
+  if(!canRecord()){$('clipInfo').textContent='Can’t save video here';return}
+  R.playing=false;ui();
+  // Ready: open the share sheet inside this tap, so iPhone shows "Save Video" at once
+  if(job&&job.res&&job.key===selKey()){
+    const f=fileOf(job.res);
+    if(shareable(f)){
+      try{await navigator.share({files:[f]});return}
+      catch(e){if(e&&e.name==='AbortError')return}
+    }
+    return showResult(job.res);
+  }
+  // Not ready yet: show progress, then a Save to Photos button (needs one more tap)
+  if(!job||job.key!==selKey())prepare();
+  const j=job;if(!j)return;
+  $('sheet').hidden=false;$('busy').hidden=false;$('done').hidden=true;
+  const iv=setInterval(()=>{$('busyTxt').textContent='Making your video… '+j.pct+'%';$('progBar').style.width=j.pct+'%'},150);
+  await j.promise;clearInterval(iv);
+  if(j.stop||$('sheet').hidden)return;
+  if(j.err||!j.res){$('busyTxt').textContent='Couldn’t make the video'+(j.err&&j.err.message?': '+j.err.message:'');return}
+  showResult(j.res);
+}
+let clip=null;
+function showResult(r){
+  if(clip)URL.revokeObjectURL(clip.url);
+  const f=fileOf(r);
+  clip={file:f,url:URL.createObjectURL(r.blob)};
+  $('clipVid').src=clip.url;
+  $('clipMeta').textContent=(r.dur/1000).toFixed(1)+' s · '+(r.blob.size/1e6).toFixed(1)+' MB · '+r.ext.toUpperCase();
+  const ok=shareable(f);
+  $('share').hidden=!ok;$('share').textContent=IOS?'Save to Photos':'Share';
+  $('dl').textContent=IOS?'Save to Files':'Download';
+  $('sheet').hidden=false;$('busy').hidden=true;$('done').hidden=false;
+}
+async function shareClip(){if(!clip)return;try{await navigator.share({files:[clip.file]})}catch(e){}}
+function closeSheet(){
+  if(clip){URL.revokeObjectURL(clip.url);clip=null}
+  $('clipVid').removeAttribute('src');$('clipVid').load();$('sheet').hidden=true;
+}
+
+/* ---------- drawing ---------- */
+function sizeInk(){const d=devicePixelRatio||1;ink.width=Math.round(stage.clientWidth*d);ink.height=Math.round(stage.clientHeight*d)}
+let pen=null;
+ink.addEventListener('pointerdown',e=>{
+  if(!drawing)return;ink.setPointerCapture(e.pointerId);
+  const d=devicePixelRatio||1;pen={x:e.offsetX*d,y:e.offsetY*d};
+});
+ink.addEventListener('pointermove',e=>{
+  if(!pen)return;const d=devicePixelRatio||1,x=e.offsetX*d,y=e.offsetY*d;
+  ictx.strokeStyle='#ffd23f';ictx.lineWidth=4*d;ictx.lineCap='round';ictx.lineJoin='round';
+  ictx.beginPath();ictx.moveTo(pen.x,pen.y);ictx.lineTo(x,y);ictx.stroke();pen={x,y};
+});
+['pointerup','pointercancel'].forEach(ev=>ink.addEventListener(ev,()=>{pen=null}));
+
+/* ---------- pinch to zoom ---------- */
+const pts=new Map();let pinch0=0,z0=1,moved=false;
+const dist=()=>{const [a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
+stage.addEventListener('pointerdown',e=>{
+  if(!stream||drawing||locked||e.target.closest('button,input,.glass'))return;
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=false;
+  if(pts.size===2){pinch0=dist();z0=Z}
+});
+stage.addEventListener('pointermove',e=>{
+  if(!pts.has(e.pointerId))return;
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size===2&&pinch0){moved=true;applyZoom(z0*dist()/pinch0)}
+});
+function lift(e){
+  const tap=pts.size===1&&!moved&&!pinch0;
+  pts.delete(e.pointerId);
+  if(pts.size<2){
+    if(pinch0){S.zoom[S.facing]=Z;save()}
+    pinch0=0;
+  }
+  if(tap&&e.type==='pointerup'){
+    if(e.target===live&&!split){mini=!mini;ui()}
+    else $('delayPop').hidden=true;
+  }
+}
+stage.addEventListener('pointerup',lift);stage.addEventListener('pointercancel',lift);
+document.addEventListener('gesturestart',e=>e.preventDefault());
+document.addEventListener('gesturechange',e=>e.preventDefault());
+
+/* ---------- controls ---------- */
+function setDelay(d){S.delay=Math.min(30,Math.max(1,Math.round(d*2)/2));save();ui()}
+$('go').onclick=()=>start();
+$('close').onclick=()=>{exitReview();stopCam();$('start').hidden=false;ui()};
+$('delayBtn').onclick=()=>{$('delayPop').hidden=!$('delayPop').hidden};
+$('delay').oninput=e=>setDelay(+e.target.value);
+$('minus').onclick=()=>setDelay(S.delay-(S.delay>10?1:0.5));
+$('plus').onclick=()=>setDelay(S.delay+(S.delay>=10?1:0.5));
+document.querySelectorAll('.presets button').forEach(b=>b.onclick=()=>setDelay(+b.dataset.d));
+$('lock').onclick=()=>{locked=true;$('delayPop').hidden=true;ui()};
+$('unlock').onclick=()=>{locked=false;ui()};
+$('split').onclick=()=>{split=!split;ui()};
+$('flip').onclick=()=>{S.facing=S.facing==='user'?'environment':'user';S.mirror=S.facing==='user';save();ui();if(stream){exitReview();start()}};
+$('mirror').onclick=()=>{S.mirror=!S.mirror;save();ui();if(R.clip)prepareSoon()};
+$('draw').onclick=()=>{drawing=!drawing;if(drawing&&!ink.width)sizeInk();ui()};
+$('clear').onclick=()=>ictx.clearRect(0,0,ink.width,ink.height);
+$('pauseB').onclick=()=>enterReview('pause');
+$('clipB').onclick=()=>enterReview('clip');
+$('liveB').onclick=exitReview;
+$('playB').onclick=()=>{
+  if(!snap)return;R.playing=!R.playing;R.last=performance.now();
+  const lo=R.clip?Math.min(inI,outI):0,hi=R.clip?Math.max(inI,outI):snap.length-1,i=+$('scrub').value;
+  if(R.playing&&(i>=hi||i<lo)){$('scrub').value=lo;R.pt=snap[lo].t}
+  else R.pt=snap[i].t;
+  ui();
+};
+$('speedB').onclick=()=>{R.speed=R.speed===1?0.5:R.speed===0.5?0.25:1;ui()};
+$('clipT').onclick=()=>{R.clip=!R.clip;updSel();ui();if(R.clip)prepareSoon();else cancelJob()};
+$('prevF').onclick=()=>step(-1);
+$('nextF').onclick=()=>step(1);
+$('scrub').oninput=()=>{R.playing=false;R.pt=snap[+$('scrub').value].t;showScrub();ui()};
+$('setIn').onclick=()=>{if(!snap)return;inI=+$('scrub').value;if(inI>=outI)outI=snap.length-1;updSel();prepareSoon()};
+$('setOut').onclick=()=>{if(!snap)return;outI=+$('scrub').value;if(outI<=inI)inI=0;updSel();prepareSoon()};
+$('save').onclick=saveClip;
+$('cancel').onclick=closeSheet;
+$('closeS').onclick=closeSheet;
+$('share').onclick=shareClip;
+$('dl').onclick=()=>{if(!clip)return;const a=document.createElement('a');a.href=clip.url;a.download=clip.name;document.body.appendChild(a);a.click();a.remove()};
+
+window.addEventListener('resize',()=>{if(ink.width)sizeInk()});
+document.addEventListener('keydown',e=>{
+  if(!$('sheet').hidden||e.target.tagName==='INPUT')return;
+  if(e.key===' '){e.preventDefault();R.on?exitReview():enterReview('pause')}
+  else if(R.on&&e.key==='ArrowLeft')step(-1);
+  else if(R.on&&e.key==='ArrowRight')step(1);
+});
+document.addEventListener('visibilitychange',async()=>{
+  if(document.hidden||!stream)return;
+  const tr=stream.getVideoTracks()[0];
+  if(!tr||tr.readyState==='ended')start();
+  else try{if(navigator.wakeLock)await navigator.wakeLock.request('screen')}catch(e){}
+});
+ui();
+}
+</script>
+</body>
+</html>
