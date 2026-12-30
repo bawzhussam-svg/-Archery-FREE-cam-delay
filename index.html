@@ -235,7 +235,13 @@ input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--acc);background
 .pnum{position:absolute;top:8px;left:8px;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.6);display:grid;place-items:center;font-weight:800;font-size:14px}
 .pick{position:absolute;inset:0;margin:auto;width:max-content;height:52px;padding:0 22px;border-radius:26px;background:var(--acc);color:#1a0806;font-weight:800}
 .pbar{position:absolute;left:6px;right:6px;bottom:6px;display:flex;gap:5px;align-items:center;padding:4px 6px;border-radius:16px;background:rgba(28,28,30,.5)}
-.pscrub{flex:1;height:34px}
+.ptrack{position:relative;flex:1;display:flex;min-width:90px}
+.pscrub{flex:1;height:34px;position:relative}
+.psel{position:absolute;top:50%;height:16px;transform:translateY(-50%);background:rgba(255,90,78,.45);border-radius:5px;pointer-events:none}
+.trimonly{display:none}
+#cmp.trimming .trimonly{display:inline-flex}
+#cmp.trimming .pmir,#cmp.trimming .prep{display:none}
+#cTrim[aria-pressed=true],#cLoop[aria-pressed=true]{background:rgba(255,255,255,.9);color:#111}
 .ptime{font-size:12px;font-weight:800;min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 #cmpBar{display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap;padding:6px 10px calc(6px + env(safe-area-inset-bottom));background:#111}
 #cLink[aria-pressed=true]{background:var(--acc);color:#fff}
@@ -246,12 +252,12 @@ input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--acc);background
     <section class="pane">
       <video playsinline muted preload="auto"></video><span class="pnum">1</span>
       <button class="pick">+ Choose video 1</button>
-      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 1 back one frame">◀</button><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 1 position"><button class="rb pnext" aria-label="Video 1 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb pmir" aria-pressed="false" aria-label="Mirror video 1">⇋</button><button class="rb prep">Change</button></div>
+      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 1 back one frame">◀</button><div class="ptrack"><div class="psel"></div><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 1 position"></div><button class="rb pnext" aria-label="Video 1 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb pmir" aria-pressed="false" aria-label="Mirror video 1">⇋</button><button class="rb prep">Change</button><button class="rb trimonly pin">In</button><button class="rb trimonly pout">Out</button><button class="rb trimonly pclr" aria-label="Clear trim">↺</button></div>
     </section>
     <section class="pane">
       <video playsinline muted preload="auto"></video><span class="pnum">2</span>
       <button class="pick">+ Choose video 2</button>
-      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 2 back one frame">◀</button><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 2 position"><button class="rb pnext" aria-label="Video 2 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb pmir" aria-pressed="false" aria-label="Mirror video 2">⇋</button><button class="rb prep">Change</button></div>
+      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 2 back one frame">◀</button><div class="ptrack"><div class="psel"></div><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 2 position"></div><button class="rb pnext" aria-label="Video 2 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb pmir" aria-pressed="false" aria-label="Mirror video 2">⇋</button><button class="rb prep">Change</button><button class="rb trimonly pin">In</button><button class="rb trimonly pout">Out</button><button class="rb trimonly pclr" aria-label="Clear trim">↺</button></div>
     </section>
   </div>
   <div id="cmpBar">
@@ -260,6 +266,8 @@ input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--acc);background
     <button class="rb" id="cPlay" aria-label="Play both">▶ Play</button>
     <button class="rb" id="cFwd" aria-label="Both forward one frame">▶︎|</button>
     <button class="rb" id="cSpeed" aria-label="Playback speed">1×</button>
+    <button class="rb" id="cTrim" aria-pressed="false">✂ Trim</button>
+    <button class="rb" id="cLoop" aria-pressed="true">Loop</button>
     <button class="rb" id="cLink" aria-pressed="false">Link</button>
     <span id="cHint">Line each video up on the same moment, then tap Link to move them together.</span>
   </div>
@@ -753,7 +761,10 @@ $('dl').onclick=()=>{if(!clip)return;const a=document.createElement('a');a.href=
 
 /* ---------- compare two videos ---------- */
 const FR=1/30;   // one frame step
-const P=[...document.querySelectorAll('.pane')].map(el=>({el,v:el.querySelector('video'),scrub:el.querySelector('.pscrub'),time:el.querySelector('.ptime'),pick:el.querySelector('.pick'),bar:el.querySelector('.pbar'),url:null}));
+const P=[...document.querySelectorAll('.pane')].map(el=>({el,v:el.querySelector('video'),scrub:el.querySelector('.pscrub'),time:el.querySelector('.ptime'),pick:el.querySelector('.pick'),bar:el.querySelector('.pbar'),sel:el.querySelector('.psel'),url:null,a:0,b:0}));
+let trimming=false,loop=true;
+const rng=p=>[p.a,p.b||p.v.duration||0];
+const trimmed=p=>p.a>0.01||(p.b&&p.b<(p.v.duration||0)-0.01);
 let linked=false,offset=0,cPlaying=false,cSpeed=1,pickFor=0,driftTm=0;
 const loaded=()=>P.filter(p=>p.url&&p.v.duration);
 function cmpUI(){
@@ -762,8 +773,11 @@ function cmpUI(){
   $('cLink').hidden=!both;
   $('cLink').setAttribute('aria-pressed',linked);$('cLink').textContent=linked?'🔗 Linked':'Link';
   $('cPlay').textContent=cPlaying?'❚❚ Pause':'▶ Play';
+  $('cmp').classList.toggle('trimming',trimming);
+  $('cTrim').setAttribute('aria-pressed',trimming);$('cLoop').setAttribute('aria-pressed',loop);
+  P.forEach(p=>{const d=p.v.duration||0,[a,b]=rng(p);p.sel.hidden=!d||!trimmed(p);if(d){p.sel.style.left='calc(10px + (100% - 20px)*'+(a/d)+')';p.sel.style.width='calc((100% - 20px)*'+((b-a)/d)+')'}});
   $('cSpeed').textContent=cSpeed===1?'1×':cSpeed===0.5?'½×':'¼×';
-  $('cHint').textContent=!both?'Choose two videos to compare.':linked?'Linked: moving either video moves both. Tap Linked to adjust one on its own.':'Line each video up on the same moment, then tap Link to move them together.';
+  $('cHint').textContent=!both?'Choose two videos to compare.':trimming?'Move each video to where its shot starts and tap In, then to where it ends and tap Out. Then tap Link.':linked?'Linked: both shots play in sync from their In points. Tap Linked to adjust one on its own.':'Trim each shot (✂ Trim) or line them up by hand, then tap Link to sync them.';
 }
 function showT(p){if(!p.url)return;p.scrub.value=p.v.currentTime;p.time.textContent=p.v.currentTime.toFixed(2)+'s'}
 function seekP(i,t,noLink){
@@ -775,8 +789,11 @@ function seekP(i,t,noLink){
 function cPause(){P.forEach(p=>p.v.pause());cPlaying=false;clearInterval(driftTm);cmpUI()}
 function cPlay(){
   const ready=loaded();if(!ready.length)return;
-  if(linked)seekP(1,P[0].v.currentTime+offset,true);
-  ready.forEach(p=>{p.v.playbackRate=cSpeed;if(p.v.ended)p.v.currentTime=0;p.v.play().catch(()=>{})});
+  if(linked){
+    const [a,b]=rng(P[0]),t=P[0].v.currentTime;
+    if(t<a||t>=b-0.03)seekP(0,a);else seekP(1,t+offset,true);
+  }else ready.forEach((p,i)=>{const [a,b]=rng(p),t=p.v.currentTime;if(t<a||t>=b-0.03)seekP(i,a,true)});
+  ready.forEach(p=>{p.v.playbackRate=cSpeed;p.v.play().catch(()=>{})});
   cPlaying=true;
   clearInterval(driftTm);
   driftTm=setInterval(()=>{   // keep linked videos in step while playing
@@ -791,10 +808,12 @@ function cStepAll(n){cPause();if(linked)seekP(0,P[0].v.currentTime+n*FR);else P.
 P.forEach((p,i)=>{
   p.pick.onclick=p.el.querySelector('.prep').onclick=()=>{pickFor=i;$('cFile').value='';$('cFile').click()};
   p.v.addEventListener('loadedmetadata',()=>{p.scrub.max=p.v.duration||0;p.v.currentTime=0.001;showT(p);cmpUI()});
-  p.v.addEventListener('ended',()=>{if(cPlaying&&loaded().every(q=>q.v.ended||q.v.paused))cPause()});
   p.scrub.oninput=()=>{cPause();seekP(i,+p.scrub.value)};
   const mb=p.el.querySelector('.pmir');
   mb.onclick=()=>{const on=!p.el.classList.contains('mir');p.el.classList.toggle('mir',on);mb.setAttribute('aria-pressed',on)};
+  p.el.querySelector('.pin').onclick=()=>{const t=p.v.currentTime;p.a=t;if(p.b&&p.b<=t)p.b=0;linked=false;cmpUI()};
+  p.el.querySelector('.pout').onclick=()=>{const t=p.v.currentTime;if(t>p.a)p.b=t;linked=false;cmpUI()};
+  p.el.querySelector('.pclr').onclick=()=>{p.a=0;p.b=0;linked=false;cmpUI()};
   p.el.querySelector('.pprev').onclick=()=>cStep(i,-1);
   p.el.querySelector('.pnext').onclick=()=>cStep(i,1);
 });
@@ -802,23 +821,42 @@ $('cFile').onchange=e=>{
   const f=e.target.files&&e.target.files[0];if(!f)return;
   const p=P[pickFor];if(p.url)URL.revokeObjectURL(p.url);
   cPause();linked=false;
-  p.url=URL.createObjectURL(f);p.v.src=p.url;p.v.load();cmpUI();
+  p.a=0;p.b=0;p.url=URL.createObjectURL(f);p.v.src=p.url;p.v.load();cmpUI();
 };
 $('cPlay').onclick=()=>cPlaying?cPause():cPlay();
+$('cTrim').onclick=()=>{trimming=!trimming;if(trimming){cPause();linked=false}cmpUI()};
+$('cLoop').onclick=()=>{loop=!loop;cmpUI()};
 $('cBack').onclick=()=>cStepAll(-1);
 $('cFwd').onclick=()=>cStepAll(1);
 $('cSpeed').onclick=()=>{cSpeed=cSpeed===1?0.5:cSpeed===0.5?0.25:1;P.forEach(p=>p.v.playbackRate=cSpeed);cmpUI()};
 $('cLink').onclick=()=>{
   if(loaded().length<2)return;
   linked=!linked;
-  if(linked)offset=P[1].v.currentTime-P[0].v.currentTime;   // keep the gap you lined up
+  if(linked){
+    cPause();
+    if(trimmed(P[0])||trimmed(P[1])){
+      // Sync the two shots: their In points line up and play together
+      offset=P[1].a-P[0].a;trimming=false;seekP(0,P[0].a);
+    }else offset=P[1].v.currentTime-P[0].v.currentTime;   // keep the gap you lined up by hand
+  }
   cmpUI();
 };
 function openCmp(){exitReview();stopCam();locked=false;$('start').hidden=false;ui();$('cmp').hidden=false;cmpUI()}
 $('cmpOpen').onclick=openCmp;
 $('cmpStart').onclick=openCmp;
 $('cClose').onclick=()=>{cPause();$('cmp').hidden=true};
-(function cTick(){if(cPlaying&&!$('cmp').hidden)P.forEach(showT);requestAnimationFrame(cTick)})();
+(function cTick(){
+  if(cPlaying&&!$('cmp').hidden){
+    P.forEach(showT);
+    const hit=loaded().map((p,i)=>[p,i]).filter(([p])=>p.v.currentTime>=rng(p)[1]-0.02||p.v.ended);
+    if(hit.length){
+      if(!loop)cPause();
+      else if(linked){seekP(0,rng(P[0])[0]);P.forEach(p=>p.v.play().catch(()=>{}))}
+      else hit.forEach(([p,i])=>{seekP(i,rng(p)[0],true);p.v.play().catch(()=>{})});
+    }
+  }
+  requestAnimationFrame(cTick);
+})();
 
 window.addEventListener('resize',()=>{if(ink.width)sizeInk()});
 document.addEventListener('keydown',e=>{
