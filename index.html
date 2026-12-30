@@ -230,6 +230,8 @@ input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--acc);background
 @media (orientation:portrait){#cmpPanes{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
 .pane{position:relative;min-height:0;background:#0d0d0f;overflow:hidden}
 .pane video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pane.mir video{transform:scaleX(-1)}
+.pmir{font-size:18px}
 .pnum{position:absolute;top:8px;left:8px;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.6);display:grid;place-items:center;font-weight:800;font-size:14px}
 .pick{position:absolute;inset:0;margin:auto;width:max-content;height:52px;padding:0 22px;border-radius:26px;background:var(--acc);color:#1a0806;font-weight:800}
 .pbar{position:absolute;left:6px;right:6px;bottom:6px;display:flex;gap:5px;align-items:center;padding:4px 6px;border-radius:16px;background:rgba(28,28,30,.5)}
@@ -244,12 +246,12 @@ input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--acc);background
     <section class="pane">
       <video playsinline muted preload="auto"></video><span class="pnum">1</span>
       <button class="pick">+ Choose video 1</button>
-      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 1 back one frame">◀</button><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 1 position"><button class="rb pnext" aria-label="Video 1 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb prep">Change</button></div>
+      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 1 back one frame">◀</button><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 1 position"><button class="rb pnext" aria-label="Video 1 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb pmir" aria-pressed="false" aria-label="Mirror video 1">⇋</button><button class="rb prep">Change</button></div>
     </section>
     <section class="pane">
       <video playsinline muted preload="auto"></video><span class="pnum">2</span>
       <button class="pick">+ Choose video 2</button>
-      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 2 back one frame">◀</button><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 2 position"><button class="rb pnext" aria-label="Video 2 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb prep">Change</button></div>
+      <div class="pbar" hidden><button class="rb pprev" aria-label="Video 2 back one frame">◀</button><input type="range" class="pscrub" min="0" max="0" step="0.001" value="0" aria-label="Video 2 position"><button class="rb pnext" aria-label="Video 2 forward one frame">▶︎|</button><output class="ptime">0.00s</output><button class="rb pmir" aria-pressed="false" aria-label="Mirror video 2">⇋</button><button class="rb prep">Change</button></div>
     </section>
   </div>
   <div id="cmpBar">
@@ -791,6 +793,8 @@ P.forEach((p,i)=>{
   p.v.addEventListener('loadedmetadata',()=>{p.scrub.max=p.v.duration||0;p.v.currentTime=0.001;showT(p);cmpUI()});
   p.v.addEventListener('ended',()=>{if(cPlaying&&loaded().every(q=>q.v.ended||q.v.paused))cPause()});
   p.scrub.oninput=()=>{cPause();seekP(i,+p.scrub.value)};
+  const mb=p.el.querySelector('.pmir');
+  mb.onclick=()=>{const on=!p.el.classList.contains('mir');p.el.classList.toggle('mir',on);mb.setAttribute('aria-pressed',on)};
   p.el.querySelector('.pprev').onclick=()=>cStep(i,-1);
   p.el.querySelector('.pnext').onclick=()=>cStep(i,1);
 });
